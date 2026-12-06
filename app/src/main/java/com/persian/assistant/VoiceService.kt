@@ -1,8 +1,6 @@
 package com.persian.assistant
-
 import android.app.*
 import android.content.*
-import android.media.AudioManager
 import android.os.*
 import org.json.JSONObject
 import org.vosk.*
@@ -11,93 +9,44 @@ import org.vosk.android.*
 class VoiceService : Service(), RecognitionListener {
     private var speechService: SpeechService? = null
     private var cpuLock: PowerManager.WakeLock? = null
-    private var lastCmdTime = 0L
-    private var awakeUntil = 0L
-
-    private fun log(msg: String) {
-        sendBroadcast(Intent("APP_LOG").putExtra("msg", msg))
-    }
+    private var lastCmdTime = 0L; private var awakeUntil = 0L
+    private fun log(m: String) { sendBroadcast(Intent("APP_LOG").putExtra("msg", m)) }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         if (speechService != null) return START_STICKY
-        log("در حال آماده‌سازی مدل فارسی...")
-        startNotif()
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "App:CPU")
-        cpuLock?.acquire()
-        TtsHelper.init(this)
+        log("در حال ساخت موتور اختصاصی آفلاین...")
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel("voice_ch", "موتور آفلاین رها", NotificationManager.IMPORTANCE_LOW))
+        startForeground(1, Notification.Builder(this, "voice_ch").setContentTitle("موتور آفلاین رها فعال است").setSmallIcon(android.R.drawable.ic_btn_speak_now).build())
+        cpuLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "App:CPU").apply { acquire() }
+        TtsHelper.init(this); TtsHelper.onSpeakingStateChanged = { speechService?.setPause(it) }
         StorageService.unpack(this, "model-fa", "model", { model ->
-            val g = "[\"رها\",\"بیدار شو\",\"روشن شو\",\"صدا زیاد\",\"صدا کم\",\"اسکرین شات\",\"سلام\",\"خوبی\",\"بله\",\"نه\",\"چطور\",\"امروز\",\"گوشی\",\"[unk]\"]"
-            val rec = Recognizer(model, 16000.0f, g)
-            speechService = SpeechService(rec, 16000.0f)
-            speechService?.startListening(this)
-            log("فعال شد! بگو: رها...")
-            TtsHelper.speak(this, "رها آماده است")
-        }, { e -> log("خطا در مدل: ${e.message}") })
+            val rec = Recognizer(model, 16000.0f, OfflineAssistantCore.buildCustomGrammarJson(this))
+            speechService = SpeechService(rec, 16000.0f); speechService?.startListening(this)
+            log("✅ موتور اختصاصی آفلاین فعال شد!"); TtsHelper.speak(this, "موتور اختصاصی آفلاین آماده است.")
+        }, { e -> log("خطا: ${e.message}") })
         return START_STICKY
     }
+    override fun onPartialResult(h: String?) {
+        if (TtsHelper.isSpeaking || h.isNullOrBlank()) return
+        val p = JSONObject(h).optString("partial").replace("[unk]", "").trim(); if (p.isNotBlank()) log("شنیدن: $p")
+    }
     override fun onResult(h: String?) {
-        if (TtsHelper.isSpeaking) return
-        val now = System.currentTimeMillis()
-        if (now - lastCmdTime < 2000) return
-        val t = JSONObject(h ?: return).optString("text").trim()
-        if (t.isBlank() || t == "[unk]") return
-        log("شنیده شد: $t")
-
-        val hasRaha = t.contains("رها")
-        val cmd = t.replace("رها", "").trim()
-
-        if (hasRaha && cmd.isBlank()) {
-            awakeUntil = now + 6000
-            lastCmdTime = now
-            TtsHelper.speak(this, "جانم")
-            return
-        }
-
-        if (!hasRaha && now > awakeUntil) return
-
-        when {
-            cmd == "بیدار شو" || cmd == "روشن شو" -> {
-                awakeUntil = 0; lastCmdTime = now; wakeScreen()
-            }
-            cmd == "صدا زیاد" -> {
-                awakeUntil = 0; lastCmdTime = now; changeVol(AudioManager.ADJUST_RAISE, "صدا زیاد شد")
-            }
-            cmd == "صدا کم" -> {
-                awakeUntil = 0; lastCmdTime = now; changeVol(AudioManager.ADJUST_LOWER, "صدا کم شد")
-            }
-            cmd == "اسکرین شات" -> {
-                awakeUntil = 0; lastCmdTime = now
-                AccService.instance?.takeShot()
-                TtsHelper.speak(this, "انجام شد")
-            }
-        }
+        if (TtsHelper.isSpeaking || h.isNullOrBlank()) return
+        val now = System.currentTimeMillis(); if (now - lastCmdTime < 1200) return
+        val raw = JSONObject(h).optString("text").replace("[unk]", "").replace(Regex("\\s+"), " ").trim(); if (raw.isBlank()) return
+        log("شنیده شد: $raw")
+        val norm = OfflineAssistantCore.normalizePersian(raw)
+        val hasWake = norm.contains("رها") || norm.contains("اراد") || norm.contains("دستیار")
+        val cmd = norm.replaceFirst("رها","").replaceFirst("اراد","").replaceFirst("دستیار","").trim()
+        if (hasWake && cmd.isBlank()) { awakeUntil = now + 7000; lastCmdTime = now; TtsHelper.speak(this, "جانم"); return }
+        if (!hasWake && now > awakeUntil && !OfflineAssistantCore.isActionKeyword(norm)) return
+        awakeUntil = 0; lastCmdTime = now
+        val reply = OfflineAssistantCore.executeCommand(this, cmd); log("پاسخ: $reply"); TtsHelper.speak(this, reply)
     }
-    private fun wakeScreen() {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        @Suppress("DEPRECATION")
-        val wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "App:Screen")
-        wl.acquire(5000); wl.release()
-        TtsHelper.speak(this, "بله، در خدمتم")
-    }
-    private fun changeVol(dir: Int, msg: String) {
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0)
-        TtsHelper.speak(this, msg)
-    }
-    private fun startNotif() {
-        val chId = "voice_ch"
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(chId, "Voice", NotificationManager.IMPORTANCE_LOW))
-        val notif = Notification.Builder(this, chId).setContentTitle("دستیار صوتی رها فعال است").setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
-        startForeground(1, notif)
-    }
-    override fun onPartialResult(h: String?) {}
-    override fun onFinalResult(h: String?) {}
+    override fun onFinalResult(h: String?) { onResult(h) }
     override fun onError(e: Exception?) {}
     override fun onTimeout() {}
     override fun onBind(i: Intent?) = null
-    override fun onDestroy() {
-        speechService?.stop(); cpuLock?.release(); super.onDestroy()
-    }
+    override fun onDestroy() { TtsHelper.onSpeakingStateChanged = null; speechService?.stop(); cpuLock?.release(); super.onDestroy() }
 }

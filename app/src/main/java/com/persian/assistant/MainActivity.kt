@@ -1,7 +1,7 @@
 package com.persian.assistant
-
 import android.Manifest
 import android.content.*
+import android.graphics.Color
 import android.os.*
 import android.provider.Settings
 import android.widget.*
@@ -10,44 +10,23 @@ import androidx.core.app.ActivityCompat
 
 class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
-    private val rx = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) {
-            tvStatus.text = i?.getStringExtra("msg") ?: ""
-        }
-    }
-
+    private val rx = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { tvStatus.text = i?.getStringExtra("msg") ?: "" } }
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        val perms = mutableListOf(
-            Manifest.permission.RECORD_AUDIO, Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS
-        )
-        if (Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        ActivityCompat.requestPermissions(this, perms.toTypedArray(), 1)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 80, 50, 50)
-        }
-        tvStatus = TextView(this).apply {
-            text = "وضعیت: آماده برای شروع"
-            textSize = 18f
-            setPadding(0, 0, 0, 40)
-        }
-        val btnStart = Button(this).apply {
-            text = "۱. شروع دستیار صوتی آفلاین"
-            setOnClickListener {
-                tvStatus.text = "در حال استارت سرویس..."
-                startForegroundService(Intent(this@MainActivity, VoiceService::class.java))
-            }
-        }
-        val btnAcc = Button(this).apply {
-            text = "۲. فعال‌سازی دسترسی اسکرین‌شات"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }
-        layout.addView(tvStatus); layout.addView(btnStart); layout.addView(btnAcc)
-        setContentView(layout)
-        registerReceiver(rx, IntentFilter("APP_LOG"), RECEIVER_EXPORTED)
+        super.onCreate(b); reqPerms()
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(45, 70, 45, 50); setBackgroundColor(Color.parseColor("#0F172A")) }
+        tvStatus = TextView(this).apply { text = "وضعیت: آماده برای شروع موتور آفلاین"; textSize = 18f; setTextColor(Color.WHITE); setPadding(20, 20, 20, 30) }
+        val b1 = Button(this).apply { text = "۱. شروع موتور اختصاصی آفلاین"; setOnClickListener { tvStatus.text = "در حال استارت..."; startForegroundService(Intent(this@MainActivity, VoiceService::class.java)) } }
+        val b2 = Button(this).apply { text = "۲. تایید مجوزهای تماس، پیامک و مخاطبین"; setOnClickListener { reqPerms() } }
+        val b3 = Button(this).apply { text = "۳. تنظیمات دسترسی‌پذیری"; setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
+        val guide = TextView(this).apply { text = "\nدستورات آفلاین:\n• به [نام] زنگ بزن / تماس با شماره...\n• به [نام] پیام بده سلام خوبی\n• پیام‌های جدید را بخوان\n• ساعت چنده؟\n• [نام] را مسدود کن / آزاد کن\n• ذخیره مخاطب [نام] با شماره ...\n• تماس ورودی: جواب بده / رد کن / ساکت / بلندگو"; textSize = 14f; setTextColor(Color.parseColor("#CBD5E1")); setPadding(10, 25, 10, 10) }
+        layout.addView(tvStatus); layout.addView(b1); layout.addView(b2); layout.addView(b3); layout.addView(guide); setContentView(layout)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, IntentFilter("APP_LOG"), RECEIVER_EXPORTED) else @Suppress("DEPRECATION") registerReceiver(rx, IntentFilter("APP_LOG"))
+    }
+    private fun reqPerms() {
+        val p = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS, Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)
+        if (Build.VERSION.SDK_INT >= 26) p.add(Manifest.permission.ANSWER_PHONE_CALLS)
+        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS)
+        ActivityCompat.requestPermissions(this, p.toTypedArray(), 1)
     }
     override fun onDestroy() { unregisterReceiver(rx); super.onDestroy() }
 }
