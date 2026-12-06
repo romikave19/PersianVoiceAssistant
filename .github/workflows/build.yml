@@ -9,6 +9,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
       - name: Download Persian Model
         run: |
           mkdir -p app/src/main/assets
@@ -17,9 +20,7 @@ jobs:
           mv vosk-model-small-fa-0.42 app/src/main/assets/model-fa
           rm vosk-model-small-fa-0.42.zip
       - name: Build Debug APK
-        run: |
-          gradle wrapper
-          ./gradlew assembleDebug
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: PersianVoiceAssistant-APK
