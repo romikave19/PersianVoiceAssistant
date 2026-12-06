@@ -10,8 +10,11 @@ object TtsHelper {
     fun init(c: Context) {
         if (tts != null) return
         tts = TextToSpeech(c.applicationContext) {
-            if (it == TextToSpeech.SUCCESS)
-                tts?.language = Locale("fa", "IR")
+            if (it == TextToSpeech.SUCCESS) {
+                val r = tts?.setLanguage(Locale("fa"))
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                    tts?.language = Locale.getDefault()
+            }
         }
     }
     fun speak(c: Context, t: String) {
